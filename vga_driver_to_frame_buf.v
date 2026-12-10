@@ -85,20 +85,19 @@ module vga_driver_to_frame_buf	(
 	input 			 [6:0] 		ball_y,
 	input 							ball_active,
 	
-	input            [7:0]       keeper_x,
-    input                        keeper_diving,
-    input                        dive_right,
-	input 			 [6:0] 	   keeper_y,
+	input            [6:0]         keeper_y,
 	input 							keeper_active,
+    input keeper_diving, dive_right,
 
 	// Scoreboard
-	input 			 [2:0] 		score,
-	input            [1:0]       shot_power,
-    input                        shot_charging,
-    input                        show_result,
-    input [1:0]                  shot_result,
-    input                        game_over,
-    input 			 [2:0] 		round
+	input menu_visible,
+    input shot_start,
+    input [1:0] shot_power,
+    input shot_charging, meter_visible, meter_aiming,
+    input current_team,
+    input [2:0] blue_goals, red_goals,
+    input [4:0] blue_hit,blue_fail,red_hit,red_fail,
+    input game_over
 	
 	//////////// GPIO_0, GPIO_0 connect to GPIO Default //////////
 	//inout 		    [35:0]		GPIO_0,
@@ -137,21 +136,26 @@ vga_frame_driver my_frame_driver(
     .clk(clk),
     .rst(rst),
 	 
-	 .score(score),
-    .round(round),
+	 .menu_visible(menu_visible),
+    .shot_start(shot_start),
     .shot_power(shot_power),
     .shot_charging(shot_charging),
-    .show_result(show_result), .shot_result(shot_result), .game_over(game_over),
+    .meter_visible(meter_visible),
+    .meter_aiming(meter_aiming),
+    .current_team(current_team),
+    .blue_goals(blue_goals),.red_goals(red_goals),
+    .blue_hit(blue_hit),.blue_fail(blue_fail),
+    .red_hit(red_hit),.red_fail(red_fail),
+    .game_over(game_over),
 	 
 	  // Soccer ball connections
     .ball_x(ball_x),
     .ball_y(ball_y),
     .ball_active(ball_active),
 	 
-	 .keeper_x(keeper_x),
-     .keeper_diving(keeper_diving), .dive_right(dive_right),
 	 .keeper_y(keeper_y),
 	 .keeper_active(keeper_active),
+     .keeper_diving(keeper_diving), .dive_right(dive_right),
 
     .active_pixels(active_pixels),
     .frame_done(frame_done),
@@ -197,55 +201,89 @@ reg draw_active;
 // Current pixel color
 reg [23:0] pixel_color;
 
-// Arcade penalty-shootout scene, 160 x 120 virtual pixels.
-// Static-only test: do not continually rewrite the framebuffer.
+// TV-style soccer penalty field, designed for the 160x120 framebuffer.
+// Team scores, goalkeeper, ball and kicker are drawn separately by
+// vga_frame_driver.v; they are not modified here.
+// The top 29 rows remain dark so the two-team scoreboard is readable.
+wire [7:0] stripe_index = draw_y >> 4;
+wire grass_dots = ((draw_x[2:0] == 3'd0) && (draw_y[2:0] == 3'd2));
+// Straight penalty-area sides outside the widened goal.
+wire [7:0] box_left = 8'd23;
+wire [7:0] box_right = 8'd137;
+
 always @(*) begin
-    // Alternating horizontal grass stripes.
-    if ((draw_y / 12) % 2 == 0)
-        pixel_color = 24'h218F32;
-    else
-        pixel_color = 24'h2BA43B;
+    // Broadcast-style pitch stripes and small grass highlights.
+    pixel_color = stripe_index[0] ? 24'h168242 : 24'h1C9147;
+    if (grass_dots)
+        pixel_color = stripe_index[0] ? 24'h198849 : 24'h239950;
 
-    // Distant goal shadow and net interior.
-    if (draw_x >= 25 && draw_x <= 135 && draw_y >= 13 && draw_y <= 45)
-        pixel_color = 24'h315D35;
+    // Dark stands behind the net and under the score overlay.
+    if (draw_y <= 7'd29)
+        pixel_color = 24'h091429;
+    else if (draw_y <= 7'd34) begin
+        pixel_color = 24'h273443;
+        // Small stadium crowd highlights.
+        if ((draw_x[2:0] == 3'd1) || (draw_x[3:0] == 4'd9))
+            pixel_color = 24'h78818E;
+    end
+    else if (draw_y <= 7'd39 &&
+             ((draw_x < 8'd23) || (draw_x > 8'd137)))
+        pixel_color = 24'h4A3838;
 
-    // Net vertical strands, then horizontal strands.
-    if (draw_x >= 27 && draw_x <= 133 && draw_y >= 14 && draw_y <= 43 &&
-        ((draw_x % 7) == 0 || (draw_y % 6) == 0))
-        pixel_color = 24'hA9BCA7;
+    // Advertising boards, outside the goal; text-free for 160x120.
+    if ((draw_y >= 7'd40) && (draw_y <= 7'd46) &&
+        ((draw_x <= 8'd22) || (draw_x >= 8'd138))) begin
+        pixel_color = 24'h183870;
+        if (draw_y == 7'd40 || draw_y == 7'd46)
+            pixel_color = 24'hD9E0DE;
+        else if (draw_x[3:0] == 4'd0)
+            pixel_color = 24'hE0D5A0;
+    end
 
-    // Goal frame: thick white posts and crossbar.
-    if ((draw_y >= 11 && draw_y <= 13 && draw_x >= 23 && draw_x <= 137) ||
-        (draw_x >= 23 && draw_x <= 25 && draw_y >= 11 && draw_y <= 46) ||
-        (draw_x >= 135 && draw_x <= 137 && draw_y >= 11 && draw_y <= 46))
+    // Wide goal matching Version 12's horizontal extent (23..137).
+    // Keep the existing stadium layout and goal height.
+    if ((draw_x >= 8'd23) && (draw_x <= 8'd137) &&
+        (draw_y >= 7'd33) && (draw_y <= 7'd55))
+        pixel_color = 24'h123D30;
+
+    if ((draw_x >= 8'd26) && (draw_x <= 8'd134) &&
+        (draw_y >= 7'd35) && (draw_y <= 7'd52)) begin
+        pixel_color = 24'h164C39;
+        if (((draw_x - 8'd26) % 6 == 0) ||
+            ((draw_y - 7'd35) % 4 == 0))
+            pixel_color = 24'hA5C5B5;
+    end
+
+    // Three-pixel posts, crossbar and ground line.
+    if ((((draw_x >= 8'd23) && (draw_x <= 8'd25)) ||
+          ((draw_x >= 8'd135) && (draw_x <= 8'd137))) &&
+         (draw_y >= 7'd32) && (draw_y <= 7'd53))
+        pixel_color = 24'hF4F5F2;
+    if ((draw_x >= 8'd23) && (draw_x <= 8'd137) &&
+        ((draw_y == 7'd32) || (draw_y == 7'd33) ||
+         (draw_y == 7'd53)))
         pixel_color = 24'hFFFFFF;
 
-    // Goal line and penalty area perspective markings.
-    if ((draw_y == 47 && draw_x >= 15 && draw_x <= 145) ||
-        (draw_y == 84 && draw_x >= 5 && draw_x <= 155) ||
-        (draw_x == 5 && draw_y >= 84 && draw_y <= 119) ||
-        (draw_x == 155 && draw_y >= 84 && draw_y <= 119))
-        pixel_color = 24'hE8F4E8;
+    // Straight penalty-area markings.
+    // Side lines extend vertically from the outer edges of the goalposts.
+    if ((draw_y >= 7'd53) && (draw_y <= 7'd82) &&
+        ((draw_x == box_left) || (draw_x == box_right)))
+        pixel_color = 24'hF5F7EA;
+    if ((draw_y == 7'd82) &&
+        (draw_x >= box_left) && (draw_x <= box_right))
+        pixel_color = 24'hF5F7EA;
 
-    // Goalkeeper is rendered as a moving overlay in Version 5.
-
-    // Penalty taker: red jersey, white shorts, red socks.
-    if (draw_x >= 74 && draw_x <= 81 && draw_y >= 89 && draw_y <= 101)
-        pixel_color = 24'hC92730;
-    if (draw_x >= 75 && draw_x <= 80 && draw_y >= 84 && draw_y <= 88)
-        pixel_color = 24'hE8B48B;
-    if (draw_x >= 74 && draw_x <= 81 && draw_y >= 102 && draw_y <= 106)
-        pixel_color = 24'hF5F5F5;
-    if ((draw_x >= 74 && draw_x <= 76 && draw_y >= 107 && draw_y <= 115) ||
-        (draw_x >= 79 && draw_x <= 81 && draw_y >= 107 && draw_y <= 115))
-        pixel_color = 24'hC92730;
-    if (draw_x >= 82 && draw_x <= 84 && draw_y >= 93 && draw_y <= 102)
-        pixel_color = 24'hE8B48B;
-
-    // The ball is now a moving VGA overlay at (86,82), not a static
-    // framebuffer sprite. Keep the penalty spot unobtrusive.
-    // No static white ball/spot; the animated ball is the only ball.
+    // Lower penalty arc, behind the kicker.
+    if ((draw_y == 7'd102 &&
+         ((draw_x >= 8'd53 && draw_x <= 8'd57) ||
+          (draw_x >= 8'd103 && draw_x <= 8'd107))) ||
+        (draw_y == 7'd104 &&
+         ((draw_x >= 8'd58 && draw_x <= 8'd63) ||
+          (draw_x >= 8'd97 && draw_x <= 8'd102))) ||
+        (draw_y == 7'd106 &&
+         ((draw_x >= 8'd64 && draw_x <= 8'd69) ||
+          (draw_x >= 8'd91 && draw_x <= 8'd96))))
+        pixel_color = 24'hEAF0E5;
 end
 
 // ------------------------------------------------

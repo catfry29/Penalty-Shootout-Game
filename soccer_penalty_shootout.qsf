@@ -39,7 +39,7 @@
 
 set_global_assignment -name FAMILY "Cyclone V"
 set_global_assignment -name DEVICE 5CSEMA5F31C6
-set_global_assignment -name TOP_LEVEL_ENTITY arcade_vga_ball_top
+set_global_assignment -name TOP_LEVEL_ENTITY penalty_top
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 23.1STD.0
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "10:38:16  NOVEMBER 19, 2026"
 set_global_assignment -name LAST_QUARTUS_VERSION "23.1std.1 Lite Edition"
@@ -244,19 +244,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to VGA_R[6]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to VGA_R[7]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to VGA_SYNC_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to VGA_VS
-set_global_assignment -name VERILOG_FILE arcade_vga_ball_top.v
-set_global_assignment -name VERILOG_FILE arcade_shot_v3.v
-
 set_global_assignment -name VERILOG_FILE goalkeeper_auto_x.v
-
-set_global_assignment -name VERILOG_FILE arcade_shot_v6.v
-
-set_global_assignment -name VERILOG_FILE arcade_rounds_v7.v
-set_global_assignment -name VERILOG_FILE hex7seg_v7.v
-
-set_global_assignment -name VERILOG_FILE arcade_shot_v8.v
 set_global_assignment -name VERILOG_FILE keeper_dive_v10b.v
-
-set_global_assignment -name VERILOG_FILE arcade_auto_round_v11.v
 
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
